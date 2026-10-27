@@ -143,14 +143,23 @@ function evilqr_generate_join_qr() {
 
 #After the Evil Twin access point is launched, print a scannable WiFi join
 #QR code and save it as a PNG file next to airgeddon's other attack outputs
+#The hooked function's return code arrives as ${1} and must be propagated
+#back unchanged: per airgeddon's plugins wiki, the posthook's return value
+#overrides the original function's return code, so swallowing it would lie
+#to airgeddon's caller. The QR code is only offered when the access point
+#actually launched (rc 0).
 function evilqr_posthook_launch_fake_ap() {
+
+	local original_rc=${1}
 
 	debug_print
 
-	if evilqr_generate_join_qr; then
-		echo
-		language_strings "${language}" "evilqr_2" "yellow"
+	if [ "${original_rc}" -eq 0 ]; then
+		if evilqr_generate_join_qr; then
+			echo
+			language_strings "${language}" "evilqr_2" "yellow"
+		fi
 	fi
 
-	return 0
+	return "${original_rc}"
 }

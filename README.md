@@ -161,6 +161,82 @@ scanning does not guarantee an automatic connection without confirmation.
 - Patches and fixes land here first; upstream airgeddon PRs are cut from
   this repository.
 
+
+---
+
+## HTTPS Captive Portal
+
+**Serving airgeddon's Evil Twin captive portal over HTTPS with a publicly-trusted certificate — zero browser warnings.**
+
+### What the plugin does
+
+Stock airgeddon serves the captive portal over plain HTTP, which triggers "not secure" warnings on victim devices. This plugin appends TLS termination and an HTTP-to-HTTPS redirect to the lighttpd configuration airgeddon generates, so clients land on `https://your.domain` with a lock icon and no certificate prompts.
+
+Technical details worth knowing:
+
+- **Zero certificate warnings.** Uses a publicly-trusted certificate (e.g. Let's Encrypt issued via DNS-01, which works without opening any ports on the attack box).
+- **Automatic HTTP redirect.** Captive portal probes hitting HTTP get a 302 redirect to `https://<domain>/<path>`.
+- **Non-destructive fallback.** If the domain is set but the cert/key files are missing or unreadable, the plugin logs a warning and falls back to stock plain-HTTP behavior instead of breaking the attack.
+- **Two prehooks, one posthook.** `https_portal_prehook_launch_webserver` validates and announces the active portal; `https_portal_posthook_set_webserver_config` appends to `ag.lighttpd.conf`: `mod_openssl`, a `$SERVER["socket"]` block on port 443 with `ssl.pemfile` / `ssl.privkey`, and a `$HTTP["scheme"] == "http"` block issuing 302 redirects.
+- **Multilingual.** Strings are registered through airgeddon's plugin language hook in all 13 supported languages: English, Spanish, French, Catalan, Portuguese, Russian, Greek, Italian, Polish, German, Turkish, Arabic and Chinese.
+
+### How to use it
+
+1. **Install the plugin** (see the distro table below). It is enabled by default; ensure airgeddon's `AIRGEDDON_PLUGINS_ENABLED` setting is `true`.
+2. **Get a certificate** — no open ports required on the attack box using DNS-01:
+   ```bash
+   certbot certonly --manual --preferred-challenges dns -d portal.yourdomain.com
+   ```
+   Place `fullchain.pem` and `privkey.pem` in a `certs/` directory next to the plugin (or override via `AG_HTTPS_PORTAL_CERT` / `AG_HTTPS_PORTAL_KEY`). **Do not commit private keys to this repository.**
+   For lab/testing, any self-signed cert/key pair works too — clients will show warnings, but the TLS redirect mechanics are identical.
+3. **Configure the domain:**
+   ```bash
+   export AG_HTTPS_PORTAL_DOMAIN="portal.yourdomain.com"
+   ```
+   Leave it empty to keep stock plain-HTTP portal behavior.
+4. Copy the plugin into airgeddon's plugins folder:
+   ```bash
+   cp plugins/https_portal.sh /usr/share/airgeddon/plugins/   # or your clone's plugins/ dir
+   ```
+   Launch `sudo airgeddon` and walk your normal Evil Twin flow. When the webserver starts you will see: `HTTPS portal active: HTTP probes are redirected to https://...`
+5. Have the target connect — their captive portal probe is redirected to your HTTPS domain with no warning.
+
+**What success looks like:** an HTTP probe to the portal IP returns `302` → `https://<domain>/`, and `https://<domain>/` returns `200` over TLS with the lock icon shown.
+
+**Expected behavior notes:**
+
+- Port 443 on the portal IP is bound by lighttpd; run airgeddon as root as usual.
+- The redirect targets your public domain, so DNS must resolve it for connected clients (airgeddon's DHCP/DNS redirection in its captive portal flow covers this).
+- With no domain set, the plugin does nothing and airgeddon behaves exactly as stock.
+- Test against networks you own or are authorized to test.
+
+### Requirements per distro
+
+The plugin requires **airgeddon 10.0 or later** (the plugins feature). lighttpd must be built with OpenSSL support (standard on Kali/Pentoo/Parrot/BlackArch).
+
+| Distro | Install certbot | Plugin directory |
+|---|---|---|
+| **Gentoo / Pentoo** | `emerge app-crypt/certbot` | `/usr/share/airgeddon/plugins/` |
+| **Kali** | `apt install certbot` | `/usr/share/airgeddon/plugins/` (packaged airgeddon) or `<clone>/plugins/` |
+| **Parrot** | `apt install certbot` | `/usr/share/airgeddon/plugins/` or `<clone>/plugins/` |
+| **Debian / Ubuntu** | `apt install certbot` | `<airgeddon-clone>/plugins/` |
+| **Arch / BlackArch** | `pacman -S certbot` | `<airgeddon-clone>/plugins/` |
+
+### Verified
+
+- shellcheck clean; `bash -n` clean
+- Plugin posthook appends the exact TLS block (`mod_openssl`, 443 socket block, HTTP→HTTPS 302) to a real airgeddon-format `ag.lighttpd.conf`
+- **Live end-to-end test:** lighttpd served HTTP → `302` → HTTPS portal `200` over TLS with the plugin's cert
+
+### Development
+
+- The plugin hooks airgeddon's `launch_webserver` via `https_portal_prehook_launch_webserver` and `https_portal_posthook_set_webserver_config`.
+- User-visible strings are registered through `https_portal_prehook_hookable_for_languages`. To add a language, add one `arr["<LANGUAGE>","https_portal_N"]` line per string — the pattern follows airgeddon's own plugins.
+- Runtime variables such as `\${AG_HTTPS_PORTAL_DOMAIN}` and `\${et_ip_router}` are escaped in language assignments so airgeddon expands them at display time, not registration time.
+- Patches and fixes land here first; upstream airgeddon PRs are cut from this repository.
+
+### License
+
 ### License
 
 GPL-3.0, matching airgeddon.

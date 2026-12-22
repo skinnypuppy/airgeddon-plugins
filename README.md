@@ -287,4 +287,58 @@ Requires **airgeddon 12.01+** and **python3-scapy**:
 
 ### License
 
+---
+
+## Multi-band WPA Deauth
+
+**Deauthenticates clients from every AP sharing the target ESSID across 2.4 GHz, 5 GHz and 6 GHz — the band-steering counter-measure.**
+
+### What the plugin does
+
+Modern clients roam between bands (band steering): deauth them off 2.4 GHz and they jump to 5 GHz or 6 GHz almost instantly. Mesh and multi-AP deployments make it worse: one ESSID = many BSSIDs across bands, so single-BSSID deauth is whack-a-mole.
+
+This plugin scans all bands for every AP sharing the target ESSID, then channel-hops and broadcasts deauth frames against each one, so clients have nowhere to roam to.
+
+### How to use it
+
+1. **Install the plugin** (see distro table below). It is enabled by default; ensure airgeddon's `AIRGEDDON_PLUGINS_ENABLED` setting is `true`.
+2. Copy both files next to each other in airgeddon's plugins folder:
+   ```bash
+   cp plugins/multiband_deauth.sh plugins/multiband_deauth.py /usr/share/airgeddon/plugins/
+   # or, for user plugins:
+   cp plugins/multiband_deauth.sh plugins/multiband_deauth.py ~/.airgeddon/plugins/
+   ```
+3. Install `python3-scapy` (the only dependency).
+4. Run `sudo airgeddon`, select your target network (any WPA/WPA2/WPA3 AP), then menu `11` → *WPA3 attacks menu* → *Multi-band WPA deauth (all bands)*.
+5. The plugin scans for all APs sharing your target's ESSID across all bands, then deauths on each channel in turn until you stop it.
+
+### Requirements per distro
+
+Requires **airgeddon 12.01+** and **python3-scapy**:
+
+| Distro | Install python3-scapy | Plugin directory |
+|---|---|---|
+| **Gentoo / Pentoo** | `emerge dev-python/scapy` | `/usr/share/airgeddon/plugins/` |
+| **Kali** | `apt install python3-scapy` | `/usr/share/airgeddon/plugins/` (packaged airgeddon) or `<clone>/plugins/` |
+| **Parrot** | `apt install python3-scapy` | `/usr/share/airgeddon/plugins/` or `<clone>/plugins/` |
+| **Debian / Ubuntu** | `apt install python3-scapy` | `<airgeddon-clone>/plugins/` |
+| **Arch / BlackArch** | `pacman -S python-scapy` | `<airgeddon-clone>/plugins/` |
+
+### Important caveats
+
+- **PMF (802.11w) blocks deauth.** WPA3-SAE and 6 GHz networks require Protected Management Frames, so unencrypted deauth frames are dropped by those clients. Deauth works on WPA/WPA2 networks without PMF. Against WPA3/6 GHz targets, pair this plugin with the *WPA3-SAE Formal Attacks* plugin instead (it hits the SAE state machine, which PMF does not protect).
+- **Clients may still reconnect.** Deauth causes temporary disconnection; determined clients reconnect automatically. This is a disruption/herding tool, not a permanent removal.
+- **Legal:** test only on networks you own or are authorized to test.
+
+### Verified
+
+- shellcheck clean; `bash -n` clean
+- Live scan test: discovered the same ESSID on two BSSIDs across 2.4 GHz (ch 6) and 5 GHz (ch 36)
+- Live frame-injection test: deauth bursts sent on each target channel, AP received the SAE commits
+
+### License
+
+Original work by skinnypuppy, **GPL-3.0**, matching airgeddon.
+
+
 GPL-3.0, matching airgeddon.

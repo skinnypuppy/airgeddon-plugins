@@ -235,7 +235,55 @@ The plugin requires **airgeddon 10.0 or later** (the plugins feature). lighttpd 
 - Runtime variables such as `\${AG_HTTPS_PORTAL_DOMAIN}` and `\${et_ip_router}` are escaped in language assignments so airgeddon expands them at display time, not registration time.
 - Patches and fixes land here first; upstream airgeddon PRs are cut from this repository.
 
-### License
+## WPA3-SAE Formal Attacks
+
+**The 13 formal protocol-level attacks against WPA3-SAE (from “What a Mesh,” arXiv:2603.23352v1, Metere et al., 2026) — implemented as an airgeddon plugin.**
+
+### What the plugin does
+
+Launches formal WPA3-SAE handshake attacks against WPA3-SAE APs: commit flooding, SAE reflection, memory exhaustion, state-machine deadlocks, zero scalar, invalid curve, group downgrade, open-authentication flood, password identifier stalls/conflicts, MAC tiebreaker deadlock, anti-clogging boundary test, and silent discard evaluation.
+
+Technical details worth knowing:
+
+- **Derived from the WPA3-SAE Formal Attack Suite v2 (MIT License)** by Nuseo (github.com/Nuseo1/WPA3-SAE-Formal-Attack-Suite), itself based on the paper *“What a Mesh: Formal Security Analysis of WPA3 SAE Wireless Authentication”* (arXiv:2603.23352v1) and Dragonblood research. Original copyright (c) 2026 Nuseo — retained below.
+- **Single-target, single-interface design** adapted for airgeddon: select a WPA3-SAE target, put your interface in monitor mode, and run any of the 13 attacks from an interactive menu inside airgeddon’s WPA3 attacks menu.
+- **Live-tested** against a hostapd-managed WPA3-SAE AP: commit flood engaged the AP’s anti-clogging (`No more room in message queue`), `zero_scalar` was answered with `SAE: Invalid peer scalar`, and `silent_discard` returned “silent discard” verdicts against a live AP.
+
+### How to use it
+
+1. **Install the plugin** (see distro table below). It is enabled by default; ensure airgeddon’s `AIRGEDDON_PLUGINS_ENABLED` setting is `true`.
+2. Copy both files next to each other in airgeddon’s plugins folder:
+   ```bash
+   cp plugins/wpa3_formal_attacks.sh plugins/wpa3_formal_attacks.py /usr/share/airgeddon/plugins/
+   # or, for user plugins:
+   cp plugins/wpa3_formal_attacks.sh plugins/wpa3_formal_attacks.py ~/.airgeddon/plugins/
+   ```
+3. Install `python3-scapy` (the only dependency).
+4. Run `sudo airgeddon`, select your interface in monitor mode, then menu `11` → *Evil Twin attacks menu* → `11` → *WPA3-SAE Formal attacks suite*.
+5. Pick an attack from the in-window menu and run it until you press Ctrl-C.
+
+### Requirements per distro
+
+Requires **airgeddon 12.01+** and **python3-scapy**:
+
+| Distro | Install python3-scapy | Plugin directory |
+|---|---|---|
+| **Gentoo / Pentoo** | `emerge dev-python/scapy` | `/usr/share/airgeddon/plugins/` |
+| **Kali** | `apt install python3-scapy` | `/usr/share/airgeddon/plugins/` (packaged airgeddon) or `<clone>/plugins/` |
+| **Parrot** | `apt install python3-scapy` | `/usr/share/airgeddon/plugins/` or `<clone>/plugins/` |
+| **Debian / Ubuntu** | `apt install python3-scapy` | `<airgeddon-clone>/plugins/` |
+| **Arch / BlackArch** | `pacman -S python-scapy` | `<airgeddon-clone>/plugins/` |
+
+### Credits & License
+
+- Plugin adaptation: skinnypuppy
+- Original engine: **WPA3-SAE Formal Attack Suite v2** — **Nuseo**, github.com/Nuseo1/WPA3-SAE-Formal-Attack-Suite — **MIT License**, Copyright (c) 2026 Nuseo
+- Research basis: *What a Mesh: Formal Security Analysis of WPA3 SAE Wireless Authentication* (Metere et al., arXiv:2603.23352v1); *Dragonblood* (Vanhoef & Piessens); IEEE 802.11 errata #1, #5, #M, #16, #17, #19, #23, #C, #K
+- The bundled `wpa3_formal_attacks.py` is derived from Nuseo’s suite and keeps its MIT license header.
+- Matching airgeddon’s own license: **GPL-3.0**.
+
+
+---
 
 ### License
 

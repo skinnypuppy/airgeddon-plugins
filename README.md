@@ -283,6 +283,68 @@ Requires **airgeddon 12.01+** and **python3-scapy**:
 - Matching airgeddon’s own license: **GPL-3.0**.
 
 
+## WPSplinter - Broadcom WPS RCE
+
+**Pre-authentication RCE against Broadcom-based routers via the WPS EAP fragment reassembly buffer overflow (Quentin Kaiser's WPSplinter research), wrapped as an airgeddon plugin.**
+
+### What the plugin does
+
+WPSplinter exploits a buffer overflow in Broadcom's `wps_monitor` EAP-WSC fragment reassembly: the daemon copies fragment data into a fixed 2048-byte buffer but validates against the attacker-controlled 16-bit `declared_len` (LF TLV) instead of the real buffer size. With `declared_len = 0xFFFF` the check is meaningless, and a second fragment overwrites the reassembly state's function pointers (`STA+0x1048`), yielding root code execution before any PIN or password is involved. The plugin is a thin wrapper that launches the standalone WPSplinter tool against the selected target.
+
+Modes (via `WPWPSPLINTER_MODE`):
+- **check** (default): non-destructive vulnerability test.
+- **rce**: delivers shellcode (create `/tmp/wpspwn`, bind/reverse shell).
+- **oracle**: crash-verifies the per-firmware buffer address against the live AP.
+
+Per-firmware addresses come from a **wpsplinter-ng profile** (`WPWPSPLINTER_PROFILE`), produced by the automated pipeline:
+
+```bash
+profiler.py <fw.chk>              # firmware -> static analysis -> profile
+emu_harness.py <profile.json>     # emulated end-to-end exploit verification
+WPSplinter.py -p <profile> ...    # live exploitation
+```
+
+The profiler recovers everything from the stripped binary without symbols: `_gp` (PIC prologue vote), the global-context pointer chain (`*(gp-0x7fe0)` → P → `STA = P+0x1ea0`), the reassembly buffer (`STA+0x814`), the vulnerable function and hijack call site, and the per-firmware `frag2_preserve` list (fields the reassembler re-reads after the copy and the payload must restore). On Netgear DGN2200v4 1.0.0.126 the pipeline statically derives buffer `0x4526B4` (the naive constant-reference heuristic's `0x448018` is a veneer-table artifact) and the emulated harness confirms the full chain: bounds-check bypass → `STA+0x1048` overwrite → `jalr` → `open("/tmp/wpspwn")` syscall from the hijacked daemon.
+
+### How to use it
+
+1. **Install the plugin** (see distro table below). It is enabled by default; ensure airgeddon's `AIRGEDDON_PLUGINS_ENABLED` setting is `true`.
+2. Copy the plugin into airgeddon's plugins folder:
+   ```bash
+   cp plugins/wpsplinter.sh /usr/share/airgeddon/plugins/   # or your clone's plugins/ dir
+   ```
+3. Ensure WPSplinter.py is installed; default path `/home/hacker/tools/wifi/WPSplinter/WPSplinter.py`, override via `WPWPSPLINTER_TOOL`.
+4. Point `WPWPSPLINTER_PROFILE` at a profile for your target's firmware build (or ship the default DGN2200v4 one).
+5. Run `sudo airgeddon`, select the target AP, then pick *WPSplinter - Broadcom WPS RCE (check/exploit)* from the WPA attacks menu.
+
+### Requirements per distro
+
+Requires **airgeddon 12.01+**, **python3-scapy**, and the **WPSplinter tool**:
+
+| Distro | Install WPSplinter deps | Plugin directory |
+|---|---|---|
+| **Gentoo / Pentoo** | `emerge dev-python/scapy` | `/usr/share/airgeddon/plugins/` |
+| **Kali** | `apt install python3-scapy` | `/usr/share/airgeddon/plugins/` (packaged airgeddon) or `<clone>/plugins/` |
+| **Parrot** | `apt install python3-scapy` | `/usr/share/airgeddon/plugins/` or `<clone>/plugins/` |
+| **Debian / Ubuntu** | `apt install python3-scapy` | `<airgeddon-clone>/plugins/` |
+| **Arch / BlackArch** | `pacman -S python-scapy` | `<airgeddon-clone>/plugins/` |
+
+### Important caveats
+
+- **Test against networks you own or are authorized to test.** Oracle mode intentionally crashes the AP on wrong-address probes.
+- **Profiles are per firmware build.** Run the wpsplinter-ng profiler against the target's firmware image; struct offsets are SDK-family constants but the base and the post-copy preservation requirements are not.
+- **Unverified profiles**: without `buffer_addr` verified (static analysis or oracle), check/rce modes use the first candidate and may crash the target.
+
+### Verified
+
+- shellcheck clean; `bash -n` clean
+- Full pipeline validated on Netgear DGN2200v4 1.0.0.126: static analysis matches manual RE, and the Unicorn harness executes the real reassembly code end-to-end to shellcode + syscall
+
+### License
+
+Plugin adaptation by skinnypuppy, **GPL-3.0**, matching airgeddon. WPSplinter is separate (github.com/ricardojoserf/WPSplinter); wpsplinter-ng tooling is separate as well.
+
+
 ---
 
 ### License

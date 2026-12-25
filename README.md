@@ -329,6 +329,21 @@ Requires **airgeddon 12.01+**, **python3-scapy**, and the **WPSplinter tool**:
 | **Debian / Ubuntu** | `apt install python3-scapy` | `<airgeddon-clone>/plugins/` |
 | **Arch / BlackArch** | `pacman -S python-scapy` | `<airgeddon-clone>/plugins/` |
 
+**Tooling for the wpsplinter-ng pipeline** (only needed when building a profile for a new firmware build — the DGN2200v4 profile ships ready):
+
+| Tool | Stage | Why |
+|---|---|---|
+| `binwalk3` | firmware extraction | unwraps `.chk`/`.img`/`.bin` containers and carves filesystems (recursive extraction is built into the profiler) |
+| `jefferson` | firmware extraction | binwalk's extractor backend for JFFS2 rootfs (most Broadcom builds) |
+| `sasquatch` | firmware extraction | needed only for squashfs-lzma rootfs builds |
+| `capstone` | static analysis | disassembly for symbol-free address recovery (profiler) |
+| `unicorn` | verification | emulated end-to-end exploit check (emu_harness) |
+| `scapy` | live exploitation | frame injection/sniffing in WPSplinter itself |
+
+Ghidra is **not** required — the static analysis is fully automated with capstone.
+Firmware container format does not matter: `.chk`, `.img` (zip-wrapped), and raw
+`.bin` images all go through the same `profiler.py <image> -o profile.json` entry point.
+
 ### Important caveats
 
 - **Test against networks you own or are authorized to test.** Oracle mode intentionally crashes the AP on wrong-address probes.

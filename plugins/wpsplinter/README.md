@@ -24,14 +24,36 @@ Quick start (details in the main README and the wpsplinter-ng README):
 uv venv .venv && uv pip install -r requirements.txt && source .venv/bin/activate
 # (or: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt;
 #  jefferson is a CLI tool, so `uv tool install jefferson` / `pipx install jefferson`)
-
-# profile a router's firmware, verify in emulation, then attack your own lab AP
-python3 profiler.py /path/to/router-firmware.chk -o profiles/myfw.json
-python3 emu_harness.py profiles/myfw.json
-sudo python3 ../WPSplinter/WPSplinter.py -i wlan1mon -b <BSSID> \
-     -p profiles/myfw.json --mode check
 ```
 
-The plugin reads two env vars — `WPWPSPLINTER_TOOL` (path to WPSplinter.py)
-and `WPWPSPLINTER_PROFILE` (profile JSON) — and defaults `WPWPSPLINTER_MODE`
-to non-destructive `check`.
+Inside airgeddon the plugin runs the whole flow for you:
+
+1. **scan** — no target selected? It launches WPSplinter analyze to list
+   Broadcom WPS-enabled routers, then you pick the target with airgeddon's
+   normal target exploration.
+2. **profile** — if a `static-verified` profile for the target's firmware
+   build already exists (in `WPWPSPLINTER_NG_DIR/profiles/`) you pick it from
+   a menu and **no firmware is needed**. Otherwise the plugin prompts you for
+   the path to the router's exact firmware image (download from the vendor;
+   never searched from your drive automatically) and runs `profiler.py` on it.
+3. **emulation gate** — `emu_harness.py` executes the exploit chain against
+   the real firmware code in Unicorn. Pass → proceed. Fail → refuse to attack
+   (wrong layout would crash or silently fail). `unicorn` missing → warning,
+   non-destructive `check` mode only.
+4. **attack** — mode prompt (`check` default / `rce`), launched in a tmux
+   window against the selected target.
+
+Env vars: `WPWPSPLINTER_TOOL` (WPSplinter.py), `WPWPSPLINTER_NG_DIR`
+(profiler/harness), `WPWPSPLINTER_PROFILE` (force a specific profile),
+`WPWPSPLINTER_MODE`.
+
+### Where an attack can fail, and what to do
+
+| Failure point | Symptom | Fix |
+|---|---|---|
+| WPS disabled / PBC-only / registrar locked on the target | no EAP-WSC session; analyze shows nothing usable | enable WPS (PIN) on your lab AP; wait out any PIN lockout; nothing to fix in the code — no surface |
+| wrong firmware build for the profile | `check` gets no valid response, or oracle crashes the AP | confirm the exact build (web UI status page); profile that build instead |
+| emulation gate fails (`layout-mismatch`) | different SDK generation | manual RE session per generation (see D-Link notes in wpsplinter-ng README) |
+| profiler refuses (`status: layout-mismatch` / `unverified`) | static derivation impossible (runtime buffer, moved globals) | extend profiler; or live `--mode oracle` on your own device |
+| `check` passes but `rce` gets no shell | payload/shellcode issue on-device (emu stubbed libc, real one differs) | adjust shellcode (syscalls/ABI), re-verify in harness |
+| `unicorn` not installed | gate skipped, check only | install it (distro package or venv) to unlock full verification |

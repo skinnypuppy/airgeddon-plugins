@@ -18,7 +18,12 @@ itself (the live exploit tool) is separate — see
 Quick start (details in the main README and the wpsplinter-ng README):
 
 ```bash
-pip install -r requirements.txt        # Gentoo/Pentoo: emerge instead (see main README)
+# deps: distro packages first (Gentoo/Pentoo: emerge; Debian/Kali: apt).
+# Only if your distro does NOT package them - modern distros are PEP 668
+# externally-managed, so plain pip will refuse. Use uv/pipx:
+uv venv .venv && uv pip install -r requirements.txt && source .venv/bin/activate
+# (or: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt;
+#  jefferson is a CLI tool, so `uv tool install jefferson` / `pipx install jefferson`)
 
 # profile a router's firmware, verify in emulation, then attack your own lab AP
 python3 profiler.py /path/to/router-firmware.chk -o profiles/myfw.json

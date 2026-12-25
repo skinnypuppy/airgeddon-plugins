@@ -119,7 +119,7 @@ Package names and airgeddon's plugin location vary:
 Installation is copying one file:
 
 ```bash
-cp plugins/evilqr.sh /usr/share/airgeddon/plugins/   # or your clone's plugins/ dir
+cp plugins/evilqr/evilqr.sh /usr/share/airgeddon/plugins/   # or your clone's plugins/ dir
 ```
 
 The plugin **ships enabled** (`plugin_enabled=1`). Start or restart airgeddon
@@ -196,7 +196,7 @@ Technical details worth knowing:
    Leave it empty to keep stock plain-HTTP portal behavior.
 4. Copy the plugin into airgeddon's plugins folder:
    ```bash
-   cp plugins/https_portal.sh /usr/share/airgeddon/plugins/   # or your clone's plugins/ dir
+   cp plugins/https-portal/https_portal.sh /usr/share/airgeddon/plugins/   # or your clone's plugins/ dir
    ```
    Launch `sudo airgeddon` and walk your normal Evil Twin flow. When the webserver starts you will see: `HTTPS portal active: HTTP probes are redirected to https://...`
 5. Have the target connect — their captive portal probe is redirected to your HTTPS domain with no warning.
@@ -254,9 +254,9 @@ Technical details worth knowing:
 1. **Install the plugin** (see distro table below). It is enabled by default; ensure airgeddon’s `AIRGEDDON_PLUGINS_ENABLED` setting is `true`.
 2. Copy both files next to each other in airgeddon’s plugins folder:
    ```bash
-   cp plugins/wpa3_formal_attacks.sh plugins/wpa3_formal_attacks.py /usr/share/airgeddon/plugins/
+   cp plugins/wpa3-formal-attacks/wpa3_formal_attacks.sh plugins/wpa3-formal-attacks/wpa3_formal_attacks.py /usr/share/airgeddon/plugins/
    # or, for user plugins:
-   cp plugins/wpa3_formal_attacks.sh plugins/wpa3_formal_attacks.py ~/.airgeddon/plugins/
+   cp plugins/wpa3-formal-attacks/wpa3_formal_attacks.sh plugins/wpa3-formal-attacks/wpa3_formal_attacks.py ~/.airgeddon/plugins/
    ```
 3. Install `python3-scapy` (the only dependency).
 4. Run `sudo airgeddon`, select your interface in monitor mode, then menu `11` → *Evil Twin attacks menu* → `11` → *WPA3-SAE Formal attacks suite*.
@@ -311,7 +311,7 @@ The profiler recovers everything from the stripped binary without symbols: `_gp`
 1. **Install the plugin** (see distro table below). It is enabled by default; ensure airgeddon's `AIRGEDDON_PLUGINS_ENABLED` setting is `true`.
 2. Copy the plugin into airgeddon's plugins folder:
    ```bash
-   cp plugins/wpsplinter.sh /usr/share/airgeddon/plugins/   # or your clone's plugins/ dir
+   cp plugins/wpsplinter/wpsplinter.sh /usr/share/airgeddon/plugins/   # or your clone's plugins/ dir
    ```
 3. Ensure WPSplinter.py is installed; default path `/home/hacker/tools/wifi/WPSplinter/WPSplinter.py`, override via `WPWPSPLINTER_TOOL`.
 4. Point `WPWPSPLINTER_PROFILE` at a profile for your target's firmware build (or ship the default DGN2200v4 one).
@@ -343,6 +343,64 @@ Requires **airgeddon 12.01+**, **python3-scapy**, and the **WPSplinter tool**:
 Ghidra is **not** required — the static analysis is fully automated with capstone.
 Firmware container format does not matter: `.chk`, `.img` (zip-wrapped), and raw
 `.bin` images all go through the same `profiler.py <image> -o profile.json` entry point.
+
+**Gentoo/Pentoo note: emerge everything, never pip install into the system.**
+`emerge app-misc/binwalk app-arch/sasquatch sys-fs/jefferson dev-libs/capstone dev-util/unicorn dev-python/scapy`
+(`dev-libs/capstone` and `dev-util/unicorn` ship the python bindings the
+scripts import). If `sys-fs/jefferson` gives you trouble, `uv tool install
+jefferson` is a clean fallback that stays off the system python and on `PATH`.
+
+### How the targets were tested — and how you profile YOUR router
+
+The exploit offsets in a WPSplinter profile are **per firmware build**, not
+per router model. To attack a given router you must have **that router's
+firmware image** — the exact version it runs (shown on its web UI status
+page or the label) — downloaded from the vendor's support site. The firmware
+is where every address the exploit needs lives; nothing is guessed from the
+model number.
+
+The full workflow we used, end to end:
+
+1. **Get the firmware** for the exact build (e.g. Netgear's download portal
+   provides `DGN2200v4-V1.0.0.126_1.0.126.chk`, `DGND3700v2-V1.1.00.26.zip`;
+   D-Link ships raw `cfe_fs_kernel` images). Any container format works —
+   the profiler unwraps nested layers (`.img` → zip → `.bin` → JFFS2 /
+   squashfs) automatically.
+2. **Profile it** — this extracts everything the exploit needs from the
+   binaries inside the image, with no symbols and no Ghidra:
+   ```bash
+   cd wpsplinter-ng
+   python3 profiler.py /path/to/firmware -o profiles/myfw.json
+   ```
+   You will see the recovered values: `_gp`, the global-context pointer
+   chain, the session-struct (STA) base, the reassembly buffer address, the
+   vulnerable function, and the hijack `jalr` call site. This is exactly how
+   `0x4526B4` was recovered for the DGN2200v4 build and `0x452674` for the
+   DGND3700v2.
+3. **Verify in emulation before touching a radio** — the harness maps the
+   real firmware code in a Unicorn engine and executes the exploit chain
+   against it:
+   ```bash
+   python3 emu_harness.py profiles/myfw.json
+   ```
+   `[+] EXPLOIT CHAIN EXECUTED UNDER EMULATION` means the profile addresses
+   were exercised against the actual bytes that will run on the router:
+   bounds-check bypass → buffer overflow → function-pointer overwrite →
+   `jalr` into shellcode → syscall. Both Netgear builds pass this.
+4. **Live, against your own lab AP** — non-destructive first:
+   ```bash
+   sudo python3 WPSplinter.py -i wlan1mon -b <BSSID> \
+        -p profiles/myfw.json --mode check
+   ```
+   then `--mode rce` if you want the payload, or `--mode oracle` if the
+   profiler could not derive the buffer address statically.
+
+That is precisely how the two verified targets were done: download →
+`profiler.py` → `emu_harness.py` → live check. The D-Link DSL-2740NRU in our
+log is the counter-example: its 2012-era SDK delegates reassembly to
+`libwps.so` with a runtime-assigned buffer, so the profiler correctly
+refuses to emit a profile instead of guessing (see the wpsplinter-ng README
+for the full architecture notes).
 
 ### Important caveats
 
@@ -381,9 +439,9 @@ This plugin scans all bands for every AP sharing the target ESSID, then channel-
 1. **Install the plugin** (see distro table below). It is enabled by default; ensure airgeddon's `AIRGEDDON_PLUGINS_ENABLED` setting is `true`.
 2. Copy both files next to each other in airgeddon's plugins folder:
    ```bash
-   cp plugins/multiband_deauth.sh plugins/multiband_deauth.py /usr/share/airgeddon/plugins/
+   cp plugins/multiband-deauth/multiband_deauth.sh plugins/multiband-deauth/multiband_deauth.py /usr/share/airgeddon/plugins/
    # or, for user plugins:
-   cp plugins/multiband_deauth.sh plugins/multiband_deauth.py ~/.airgeddon/plugins/
+   cp plugins/multiband-deauth/multiband_deauth.sh plugins/multiband-deauth/multiband_deauth.py ~/.airgeddon/plugins/
    ```
 3. Install `python3-scapy` (the only dependency).
 4. Run `sudo airgeddon`, select your target network (any WPA/WPA2/WPA3 AP), then menu `11` → *WPA3 attacks menu* → *Multi-band WPA deauth (all bands)*.

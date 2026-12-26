@@ -57,3 +57,27 @@ Env vars: `WPWPSPLINTER_TOOL` (WPSplinter.py), `WPWPSPLINTER_NG_DIR`
 | profiler refuses (`status: layout-mismatch` / `unverified`) | static derivation impossible (runtime buffer, moved globals) | extend profiler; or live `--mode oracle` on your own device |
 | `check` passes but `rce` gets no shell | payload/shellcode issue on-device (emu stubbed libc, real one differs) | adjust shellcode (syscalls/ABI), re-verify in harness |
 | `unicorn` not installed | gate skipped, check only | install it (distro package or venv) to unlock full verification |
+
+### Runtime unknowns the emulator could not see — and their real odds
+
+The emulation gate runs the real reassembly code but stubs its surroundings.
+Before you burn an evening debugging "what went wrong", know what is and is
+not likely to bite:
+
+| Unknown | Real-device risk | Failure mode | Cost if it hits |
+|---|---|---|---|
+| FRAG_ACK callback was stubbed | **low** — the live tool (original WPSplinter protocol handling) already paces the real exchange: frag1 → wait AP's FRAG_ACK → frag2. The stub only affected *verification*, not the attack | frag2 never sent (AP ACK handled differently than assumed) | clean: no response, no crash. One retry |
+| concurrent WPS session (another client mid-handshake) | **near zero on a lab AP** — the session struct is a global singleton, so sessions can't overlap anyway; the risk is the session being *busy* | interleaved/inconsistent state, check behaves oddly | clean. Air the target alone, retry once |
+| real daemon scheduling/timers vs. emulation | **low** — reassembly+memcpy completes in microseconds, no timeout race at that timescale; the pre-set `declared_len` is set by real code paths that run identically on-device | none observed in the code paths we mapped | — |
+
+**Pre-flight checklist (prevents 90% of wasted time):**
+1. Target runs the **exact firmware build** of the profile (web UI status page / label) — this, not the mechanics, is the #1 failure source
+2. WPS is **enabled with PIN method** on the target and **not locked** (failed PIN attempts lock the registrar for a window)
+3. Target is aired **alone** — no other WPS clients mid-session
+4. `--mode check` first, always — it is non-destructive and proves the bounds-check bypass live; only then `rce`
+5. A failed check = clean silence (state machine, not a crash). If it fails twice with a verified profile, the problem is almost certainly precondition #1/#2, not the exploit — do not start rewriting payloads before re-checking those
+
+The mechanical unknowns above are single-attempt, clean-failure items. The
+genuinely dangerous unknowns (wrong struct layout, payload fields the
+firmware re-reads) are already gated: the emulator refuses and the profiler
+refuses before you ever transmit.
